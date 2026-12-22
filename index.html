@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<!--
+spectrum - the analyzer in a web page
+Written in 2026 by <Ahmet Inan> <xdsopl@googlemail.com>
+To the extent possible under law, the author(s) have dedicated all copyright and related and neighboring rights to this software to the public domain worldwide. This software is distributed without any warranty.
+You should have received a copy of the CC0 Public Domain Dedication along with this software. If not, see <http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>spectrum</title>
+<style>
+:root { color-scheme: light dark; }
+body { font-family: sans-serif; margin: 1em; background: light-dark(white, black); color: light-dark(black, white); }
+#controls { display: flex; flex-wrap: wrap; gap: 0.5em 1em; align-items: center; margin-bottom: 0.8em; }
+#controls fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
+#view { position: relative; display: inline-block; padding: 0.7em 0 0.7em 4em; }
+#view canvas { display: block; background: black; }
+#view.dropping canvas { outline: 3px dashed currentColor; }
+#axis { position: absolute; left: 0; top: 0.7em; width: 3.6em; height: 512px; font-size: smaller; }
+#axis span { position: absolute; right: 0; transform: translateY(-50%); white-space: nowrap; }
+#axis span::after { content: " \2013"; }
+#status { min-width: 18em; }
+kbd { border: 1px solid currentColor; border-radius: 3px; padding: 0 0.3em; font-size: smaller; }
+</style>
+</head>
+<body>
+<h1>spectrum</h1>
+<div id="controls">
+<fieldset>
+<legend>Listen to</legend>
+<button onclick="use_microphone()" title="the microphone or line-in, unprocessed">microphone</button>
+<button onclick="use_tab()" title="the sound of another tab or of the screen: share it with audio">tab audio</button>
+<button onclick="document.getElementById('file').click()" title="an audio file, also by dropping it on the picture">file &hellip;</button>
+<input type="file" id="file" accept="audio/*" hidden onchange="use_file(this.files[0]); this.value = ''">
+<button onclick="stop_source()">stop</button>
+<span id="status">nothing yet</span>
+</fieldset>
+<fieldset>
+<legend>View</legend>
+<select id="transform" autocomplete="off" onchange="change_view()" title="o toggles">
+<option value="1" selected>CQT, log frequency</option>
+<option value="0">filter bank, linear frequency</option>
+</select>
+<label title="l toggles"><input type="checkbox" id="log-power" autocomplete="off" checked onchange="change_view()">log power</label>
+<select id="range" autocomplete="off" onchange="change_view()" title="the decibels below the top shown">
+<option value="40">40 dB</option>
+<option value="60" selected>60 dB</option>
+<option value="80">80 dB</option>
+<option value="100">100 dB</option>
+<option value="120">120 dB</option>
+</select>
+<label title="n toggles: the loudest of the last half second at the top"><input type="checkbox" id="normalize" autocomplete="off" onchange="change_view()">normalize</label>
+<label title="r toggles"><input type="checkbox" id="rainbow" autocomplete="off" checked onchange="change_view()">rainbow</label>
+<button id="pause" onclick="toggle_pause()" title="space toggles">pause</button>
+</fieldset>
+</div>
+<div id="view"><div id="axis"></div><canvas id="picture" width="1024" height="512"></canvas></div>
+<p>
+Time runs from left to right, about <span id="span-time">5.5</span> seconds across, frequency from the bottom up,
+in Hz. The CQT is the constant Q transform of Brown and Puckette, with as many rows per octave everywhere,
+from 120 Hz to half the sample rate. The filter bank is the polyphase STFT from example4: its bins are flat,
+and next to nothing leaks into the others. Keys as in the original:
+<kbd>space</kbd> pause, <kbd>o</kbd> log or linear frequency, <kbd>l</kbd> log power,
+<kbd>n</kbd> normalize, <kbd>r</kbd> rainbow.
+</p>
+<p>
+<a href="https://github.com/xdsopl/spectrum">spectrum</a>, quick and dirty since 2012, and now in the browser.
+</p>
+<script>
+"use strict";
+
+var wasm, context, tap, source, stream, paused = false;
+var width, height, image, picture, ring, ring_ctx, drawn = 0;
+
+const ready = WebAssembly.instantiateStreaming(fetch("web.wasm", { cache: "no-cache" })).then(obj => {
+	wasm = obj.instance.exports;
+	wasm.__wasm_call_ctors();
+	wasm._start();
+	width = wasm.image_width();
+	height = wasm.image_height();
+	image = new ImageData(new Uint8ClampedArray(wasm.memory.buffer, wasm.image_pointer(), 4 * width * height), width, height);
+	ring = document.createElement("canvas");
+	ring.width = width;
+	ring.height = height;
+	ring_ctx = ring.getContext("2d");
+	ring_ctx.putImageData(image, 0, 0);
+	picture = document.getElementById("picture").getContext("2d");
+	change_view();
+	requestAnimationFrame(draw);
+});
+
+function status(text) {
+	document.getElementById("status").textContent = text;
+}
+
+	// the audio context only once a click allows it, at the rate of the device
+async function start_audio() {
+	await ready;
+	if (!context) {
+		context = new AudioContext();
+		await context.audioWorklet.addModule("worklet.js");
+		tap = new AudioWorkletNode(context, "tap", { numberOfOutputs: 1, outputChannelCount: [1] });
+			// it gives silence, but must be pulled by the output to run
+		tap.connect(context.destination);
+		tap.port.onmessage = e => feed(e.data);
+		wasm.change_rate(context.sampleRate);
+		document.getElementById("span-time").textContent = (width * wasm.hop_length() / context.sampleRate).toFixed(1);
+		drawn = 0;
+		ring_ctx.putImageData(image, 0, 0);
+		update_axis();
+	}
+	if (context.state != "running")
+		await context.resume();
+}
+
+function feed(samples) {
+	if (paused)
+		return;
+	const input = new Float32Array(wasm.memory.buffer, wasm.input_pointer(), wasm.input_length());
+	input.set(samples);
+	wasm.process_input(samples.length);
+}
+
+	// only the columns written since the last frame, then the ring in two pieces, the newest on the right
+function draw() {
+	requestAnimationFrame(draw);
+	const column = wasm.image_column();
+	if (column != drawn) {
+		if (column > drawn) {
+			ring_ctx.putImageData(image, 0, 0, drawn, 0, column - drawn, height);
+		} else {
+			ring_ctx.putImageData(image, 0, 0, drawn, 0, width - drawn, height);
+			ring_ctx.putImageData(image, 0, 0, 0, 0, column, height);
+		}
+		drawn = column;
+	}
+	picture.drawImage(ring, column, 0, width - column, height, 0, 0, width - column, height);
+	if (column)
+		picture.drawImage(ring, 0, 0, column, height, width - column, 0, column, height);
+}
+
+function stop_source() {
+	if (source) {
+		try { source.stop && source.stop(); } catch (e) { }
+		source.disconnect();
+		source = undefined;
+	}
+	if (stream) {
+		stream.getTracks().forEach(t => t.stop());
+		stream = undefined;
+	}
+	status("nothing");
+}
+
+function failed(what, e) {
+	console.error(e);
+	status(what + " failed: " + (e.message || e));
+}
+
+async function use_microphone() {
+	try {
+		await start_audio();
+		const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+		stop_source();
+		stream = s;
+		source = context.createMediaStreamSource(stream);
+		source.connect(tap);
+		status("microphone at " + context.sampleRate + " Hz");
+	} catch (e) {
+		failed("microphone", e);
+	}
+}
+
+	// the browser asks what to share: a tab, a window or the screen, with its audio
+async function use_tab() {
+	try {
+		await start_audio();
+		const s = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+		if (!s.getAudioTracks().length) {
+			s.getTracks().forEach(t => t.stop());
+			status("no audio shared: tick sharing the audio too");
+			return;
+		}
+		stop_source();
+		stream = s;
+		source = context.createMediaStreamSource(stream);
+		source.connect(tap);
+		stream.getAudioTracks()[0].onended = () => status("sharing ended");
+		status("tab audio at " + context.sampleRate + " Hz");
+	} catch (e) {
+		failed("tab audio", e);
+	}
+}
+
+	// decoded by the browser, at the rate of the context, and played too
+async function use_file(file) {
+	if (!file)
+		return;
+	try {
+		await start_audio();
+		status("decoding " + file.name + " \u2026");
+		const buffer = await context.decodeAudioData(await file.arrayBuffer());
+		stop_source();
+		source = context.createBufferSource();
+		source.buffer = buffer;
+		source.connect(context.destination);
+		source.connect(tap);
+		source.onended = () => { if (source && source.buffer == buffer) status(file.name + " played"); };
+		source.start();
+		status("playing " + file.name);
+	} catch (e) {
+		failed(file.name, e);
+	}
+}
+
+function change_view() {
+	if (!wasm)
+		return;
+	wasm.change_cqt(Number(document.getElementById("transform").value));
+	wasm.change_log_power(document.getElementById("log-power").checked ? 1 : 0);
+	wasm.change_range(Number(document.getElementById("range").value));
+	wasm.change_normalize(document.getElementById("normalize").checked ? 1 : 0);
+	wasm.change_rainbow(document.getElementById("rainbow").checked ? 1 : 0);
+	update_axis();
+}
+
+function toggle_pause() {
+	paused = !paused;
+	document.getElementById("pause").textContent = paused ? "go on" : "pause";
+	if (context && source && source.buffer)
+		paused ? context.suspend() : context.resume();
+}
+
+	// octaves for the CQT, even kHz for the filter bank
+function update_axis() {
+	const axis = document.getElementById("axis");
+	axis.replaceChildren();
+	const cqt = document.getElementById("transform").value == "1";
+	const low = wasm.row_frequency(0), high = wasm.row_frequency(height - 1);
+	const ticks = [];
+	if (cqt) {
+		for (let f = 125; f <= high; f *= 2)
+			ticks.push(f);
+	} else {
+		for (let f = 0; f <= high; f += 2000)
+			ticks.push(f);
+	}
+	for (const f of ticks) {
+		const row = cqt ? (height - 1) * Math.log(f / low) / Math.log(high / low) : (height - 1) * (f - low) / (high - low);
+		const span = document.createElement("span");
+		span.style.top = (height - 1 - row) + "px";
+		span.textContent = f >= 1000 ? f / 1000 + "k" : f;
+		axis.append(span);
+	}
+}
+
+const toggles = { o: () => { const t = document.getElementById("transform"); t.value = t.value == "1" ? "0" : "1"; },
+	l: () => { const c = document.getElementById("log-power"); c.checked = !c.checked; },
+	n: () => { const c = document.getElementById("normalize"); c.checked = !c.checked; },
+	r: () => { const c = document.getElementById("rainbow"); c.checked = !c.checked; } };
+
+document.addEventListener("keydown", e => {
+	const tag = document.activeElement && document.activeElement.tagName;
+	if (tag == "INPUT" || tag == "SELECT" || e.ctrlKey || e.altKey || e.metaKey)
+		return;
+	if (e.key == " ") {
+			// not also clicking a button that has the focus
+		if (document.activeElement && document.activeElement.blur)
+			document.activeElement.blur();
+		toggle_pause();
+		e.preventDefault();
+	} else if (toggles[e.key]) {
+		toggles[e.key]();
+		change_view();
+	}
+});
+
+const view = document.getElementById("view");
+view.addEventListener("dragover", e => { e.preventDefault(); view.classList.add("dropping"); });
+view.addEventListener("dragleave", () => view.classList.remove("dropping"));
+view.addEventListener("drop", e => {
+	e.preventDefault();
+	view.classList.remove("dropping");
+	use_file(e.dataTransfer.files[0]);
+});
+</script>
+</body>
+</html>

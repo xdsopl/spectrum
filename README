@@ -32,3 +32,11 @@ look at spectrum recorded from default alsa device:
 look at spectrum recorded from alsa device plughw:0,0:
 # ./spectrum plughw:0,0
 
+
+in the browser:
+https://xdsopl.github.io/spectrum/
+listens to the microphone or line-in, the audio of another tab or an audio file,
+and shows the CQT or the polyphase filter bank of example4, with the same keys.
+it is index.html, worklet.js and web.wasm, built from web.cc with the DSP library:
+# git clone https://github.com/aicodix/dsp ../dsp
+# make web
