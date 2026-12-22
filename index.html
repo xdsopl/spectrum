@@ -52,6 +52,7 @@ kbd { border: 1px solid currentColor; border-radius: 3px; padding: 0 0.3em; font
 <label title="n toggles: the loudest bin at the top, following quiet passages slowly, otherwise a full scale tone at the top"><input type="checkbox" id="normalize" autocomplete="off" onchange="change_view()">normalize</label>
 <label title="r toggles"><input type="checkbox" id="rainbow" autocomplete="off" checked onchange="change_view()">rainbow</label>
 <button id="pause" onclick="toggle_pause()" title="space toggles">pause</button>
+<button onclick="toggle_background()" title="b toggles, it starts as the system has it">toggle background</button>
 </fieldset>
 </div>
 <div id="view"><div id="axis"></div><canvas id="picture" width="1024" height="512"></canvas></div>
@@ -61,7 +62,7 @@ in Hz. The CQT is the constant Q transform of Brown and Puckette, with as many r
 from 120 Hz to half the sample rate. The filter bank is the polyphase STFT from example4: its bins are flat,
 and next to nothing leaks into the others. Keys as in the original:
 <kbd>space</kbd> pause, <kbd>o</kbd> log or linear frequency, <kbd>l</kbd> log power,
-<kbd>n</kbd> normalize, <kbd>r</kbd> rainbow.
+<kbd>n</kbd> normalize, <kbd>r</kbd> rainbow, and <kbd>b</kbd> for the background.
 </p>
 <p>
 <a href="https://github.com/xdsopl/spectrum">spectrum</a>, quick and dirty since 2012, and now in the browser.
@@ -85,9 +86,7 @@ const ready = WebAssembly.instantiateStreaming(fetch("web.wasm", { cache: "no-ca
 	ring_ctx = ring.getContext("2d");
 	ring_ctx.putImageData(image, 0, 0);
 	picture = document.getElementById("picture").getContext("2d");
-	const dark = window.matchMedia("(prefers-color-scheme: dark)");
-	wasm.change_dark(dark.matches ? 1 : 0);
-	dark.addEventListener("change", e => wasm.change_dark(e.matches ? 1 : 0));
+	set_dark_mode(dark_scheme.matches);
 	change_view();
 	requestAnimationFrame(draw);
 });
@@ -229,6 +228,23 @@ function change_view() {
 	update_axis();
 }
 
+	// as in webfm: the page and the gray of the picture, light or dark,
+	// as the system has it, until toggled
+var dark_mode = false;
+const dark_scheme = window.matchMedia("(prefers-color-scheme: dark)");
+dark_scheme.addEventListener("change", e => set_dark_mode(e.matches));
+
+function set_dark_mode(dark) {
+	dark_mode = dark;
+	document.documentElement.style.colorScheme = dark ? "dark" : "light";
+	if (wasm)
+		wasm.change_dark(dark ? 1 : 0);
+}
+
+function toggle_background() {
+	set_dark_mode(!dark_mode);
+}
+
 function toggle_pause() {
 	paused = !paused;
 	document.getElementById("pause").textContent = paused ? "go on" : "pause";
@@ -262,7 +278,8 @@ function update_axis() {
 const toggles = { o: () => { const t = document.getElementById("transform"); t.value = t.value == "1" ? "0" : "1"; },
 	l: () => { const c = document.getElementById("log-power"); c.checked = !c.checked; },
 	n: () => { const c = document.getElementById("normalize"); c.checked = !c.checked; },
-	r: () => { const c = document.getElementById("rainbow"); c.checked = !c.checked; } };
+	r: () => { const c = document.getElementById("rainbow"); c.checked = !c.checked; },
+	b: () => toggle_background() };
 
 document.addEventListener("keydown", e => {
 	const tag = document.activeElement && document.activeElement.tagName;
