@@ -15,6 +15,7 @@ EXPORT void change_log_power(int on);
 EXPORT void change_normalize(int on);
 EXPORT void change_rainbow(int on);
 EXPORT void change_range(int dB);
+EXPORT void change_dark(int on);
 EXPORT float row_frequency(int row);
 EXPORT int image_width();
 EXPORT int image_height();

@@ -31,7 +31,7 @@ float history[2 * HISTORY];
 int history_pos, hop_count;
 
 float rate = 48000.f;
-bool cqt_mode = true, log_power = true, normalize = true, rainbow = true;
+bool cqt_mode = true, log_power = true, normalize = false, rainbow = true;
 float range = 60.f;
 
 // the filter bank of example4, as in webfm: a window over TAPS times BINS
@@ -81,29 +81,33 @@ static float decibel(float power)
 	return 3.0102999566398119521f * DSP::log2(max(power, 1e-12f));
 }
 
-// as in spectrum.c: the gamma of sRGB, and a rainbow that also gets darker
-// towards the bottom, or gray
-static float srgb(float v)
+// as in webfm: sqrt for the gamma, close enough to sRGB, and the rainbow
+// fading in with its alpha, so the quiet bins blend into the page, light
+// or dark, or gray as the color of the text with the value as its alpha
+static int rgba(float r, float g, float b, float a)
 {
-	v = min(max(v, 0.f), 1.f);
-	return v <= 0.04045f / 12.92f ? v * 12.92f : 1.055f * pow(v, 1.f / 2.4f) - 0.055f;
+	r = sqrt(min(max(r, 0.f), 1.f));
+	g = sqrt(min(max(g, 0.f), 1.f));
+	b = sqrt(min(max(b, 0.f), 1.f));
+	a = min(max(a, 0.f), 1.f);
+	int R = nearbyint(255.f * r), G = nearbyint(255.f * g), B = nearbyint(255.f * b), A = nearbyint(255.f * a);
+	return (A << 24) | (B << 16) | (G << 8) | R;
 }
 
-static int rgb(float r, float g, float b)
+static int rainbow_color(float v)
 {
-	int R = nearbyint(255.f * srgb(r)), G = nearbyint(255.f * srgb(g)), B = nearbyint(255.f * srgb(b));
-	return 0xff000000 | (B << 16) | (G << 8) | R;
+	v = min(max(v, 0.f), 1.f);
+	return rgba(4.f * v - 2.f, 1.f - 4.f * abs(v - .5f), 2.f - 4.f * v, 4.f * v);
 }
+
+int draw_color = 0x00ffffff;
 
 static void make_luts()
 {
 	for (int i = 0; i < 1024; ++i) {
 		float v = i / 1023.f;
-		float r = v * min(max(4.f * v - 2.f, 0.f), 1.f);
-		float g = v * min(max(1.f - 4.f * abs(v - .5f), 0.f), 1.f);
-		float b = v * min(max(2.f - 4.f * v, 0.f), 1.f);
-		lut_rainbow[i] = rgb(r, g, b);
-		lut_gray[i] = rgb(v, v, v);
+		lut_rainbow[i] = rainbow_color(v);
+		lut_gray[i] = (int(nearbyint(255.f * v)) << 24) | draw_color;
 	}
 }
 
@@ -201,7 +205,7 @@ void change_rate(int r)
 	rate = r;
 	make_cqt();
 	for (int i = 0; i < WIDTH * HEIGHT; ++i)
-		pixels[i] = lut_rainbow[0];
+		pixels[i] = 0;
 	column = 0;
 	top = 0.f;
 	// 20 dB in 3 seconds of columns
@@ -226,6 +230,8 @@ void change_log_power(int on) { log_power = on; }
 void change_normalize(int on) { normalize = on; }
 void change_rainbow(int on) { rainbow = on; }
 void change_range(int dB) { range = max(dB, 10); }
+// the color of the text, white on a dark page or black on a light one, for gray
+void change_dark(int on) { draw_color = on ? 0x00ffffff : 0x00000000; make_luts(); }
 
 // the frequency of the middle of a row, from the bottom
 float row_frequency(int row)
