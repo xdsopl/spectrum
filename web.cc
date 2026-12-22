@@ -31,7 +31,7 @@ float history[2 * HISTORY];
 int history_pos, hop_count;
 
 float rate = 48000.f;
-bool cqt_mode = true, log_power = true, normalize = false, rainbow = true;
+bool cqt_mode = true, log_power = true, normalize = true, rainbow = true;
 float range = 60.f;
 
 // the filter bank of example4, as in webfm: a window over TAPS times BINS
@@ -63,10 +63,10 @@ cmplx cqt_kern[CQT_COEFFS];
 int cqt_first[HEIGHT], cqt_length[HEIGHT], cqt_offset[HEIGHT];
 float cqt_ratio;
 
-// the largest power of each of the last half second of columns, for normalizing
-static const int PEAKS = 128;
-float peaks[PEAKS];
-int peak_pos, peak_count;
+// for normalizing: the top follows the loudest bin at once when it gets
+// louder, and slowly when quieter, about 20 dB in 3 seconds, so the picture
+// is bright for any level without flickering on every beat
+float top = 0.f, top_release = 1.f;
 
 int lut_rainbow[1024], lut_gray[1024];
 
@@ -185,16 +185,8 @@ static void draw_column()
 	float peak = 0.f;
 	for (int i = 0; i < HEIGHT; ++i)
 		peak = max(peak, power[i]);
-	peaks[peak_pos] = peak;
-	peak_pos = (peak_pos + 1) % PEAKS;
-	peak_count = min(peak_count + 1, PEAKS);
-	float scale = 1.f;
-	if (normalize) {
-		float most = 0.f;
-		for (int i = 0; i < peak_count; ++i)
-			most = max(most, peaks[i]);
-		scale = most > 0.f ? 1.f / most : 1.f;
-	}
+	top = max(peak, top * top_release);
+	float scale = normalize && top > 1e-12f ? 1.f / top : 1.f;
 	const int *lut = rainbow ? lut_rainbow : lut_gray;
 	for (int i = 0; i < HEIGHT; ++i) {
 		float p = scale * power[i];
@@ -211,7 +203,9 @@ void change_rate(int r)
 	for (int i = 0; i < WIDTH * HEIGHT; ++i)
 		pixels[i] = lut_rainbow[0];
 	column = 0;
-	peak_count = 0;
+	top = 0.f;
+	// 20 dB in 3 seconds of columns
+	top_release = DSP::exp10(-2.f * HOP / (3.f * rate));
 }
 
 void process_input(int count)

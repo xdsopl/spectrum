@@ -49,7 +49,7 @@ kbd { border: 1px solid currentColor; border-radius: 3px; padding: 0 0.3em; font
 <option value="100">100 dB</option>
 <option value="120">120 dB</option>
 </select>
-<label title="n toggles: the loudest of the last half second at the top"><input type="checkbox" id="normalize" autocomplete="off" onchange="change_view()">normalize</label>
+<label title="n toggles: the loudest bin at the top, following quiet passages slowly, otherwise a full scale tone at the top"><input type="checkbox" id="normalize" autocomplete="off" checked onchange="change_view()">normalize</label>
 <label title="r toggles"><input type="checkbox" id="rainbow" autocomplete="off" checked onchange="change_view()">rainbow</label>
 <button id="pause" onclick="toggle_pause()" title="space toggles">pause</button>
 </fieldset>
