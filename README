@@ -17,7 +17,7 @@ please read "An efficient algorithm for the calculation of a constant Q transfor
 - you can press l to toggle linear / logarithmic power view
 - you can press o to toggle linear / logarithmic frequency view
 - you can press n to toggle view normalization
-- you can press r to toggle rainbow colors / gray
+- you can press r to go through the colors: rainbow, fire in OKLab, cubehelix, heat and gray
 - you can press b to toggle the background
 
 it is index.html, worklet.js and spectrum.wasm, built from spectrum.cc with the DSP library:

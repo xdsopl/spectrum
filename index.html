@@ -50,7 +50,13 @@ kbd { border: 1px solid currentColor; border-radius: 3px; padding: 0 0.3em; font
 <option value="120">120 dB</option>
 </select>
 <label title="n toggles: the loudest bin at the top, following quiet passages slowly, otherwise a full scale tone at the top"><input type="checkbox" id="normalize" autocomplete="off" onchange="change_view()">normalize</label>
-<label title="r toggles"><input type="checkbox" id="rainbow" autocomplete="off" checked onchange="change_view()">rainbow</label>
+<select id="colors" autocomplete="off" onchange="change_view()" title="r goes to the next">
+<option value="0" selected>rainbow</option>
+<option value="1">fire, in OKLab</option>
+<option value="2">cubehelix</option>
+<option value="3">heat</option>
+<option value="4">gray</option>
+</select>
 <button id="pause" onclick="toggle_pause()" title="space toggles">pause</button>
 <button onclick="toggle_background()" title="b toggles, it starts as the system has it">toggle background</button>
 </fieldset>
@@ -62,7 +68,10 @@ in Hz. The CQT is the constant Q transform of Brown and Puckette, with as many r
 from 120 Hz to half the sample rate. The filter bank is the polyphase STFT from example4: its bins are flat,
 and next to nothing leaks into the others. Keys as in the original:
 <kbd>space</kbd> pause, <kbd>o</kbd> log or linear frequency, <kbd>l</kbd> log power,
-<kbd>n</kbd> normalize, <kbd>r</kbd> rainbow, and <kbd>b</kbd> for the background.
+<kbd>n</kbd> normalize, <kbd>r</kbd> the next colors, and <kbd>b</kbd> for the background.
+The colors are all made from formulas: fire in OKLab of Bj&ouml;rn Ottosson, with the lightness rising in even
+steps and as much color as sRGB can show, and cubehelix of Dave Green, whose brightness rises steadily, so it
+survives being printed in gray.
 </p>
 <p>
 <a href="https://github.com/xdsopl/spectrum">spectrum</a>, quick and dirty since 2012, and now in the browser.
@@ -225,7 +234,7 @@ function change_view() {
 	wasm.change_log_power(document.getElementById("log-power").checked ? 1 : 0);
 	wasm.change_range(Number(document.getElementById("range").value));
 	wasm.change_normalize(document.getElementById("normalize").checked ? 1 : 0);
-	wasm.change_rainbow(document.getElementById("rainbow").checked ? 1 : 0);
+	wasm.change_colors(Number(document.getElementById("colors").value));
 	update_axis();
 }
 
@@ -279,7 +288,7 @@ function update_axis() {
 const toggles = { o: () => { const t = document.getElementById("transform"); t.value = t.value == "1" ? "0" : "1"; },
 	l: () => { const c = document.getElementById("log-power"); c.checked = !c.checked; },
 	n: () => { const c = document.getElementById("normalize"); c.checked = !c.checked; },
-	r: () => { const c = document.getElementById("rainbow"); c.checked = !c.checked; },
+	r: () => { const c = document.getElementById("colors"); c.selectedIndex = (c.selectedIndex + 1) % c.options.length; },
 	b: () => toggle_background() };
 
 document.addEventListener("keydown", e => {

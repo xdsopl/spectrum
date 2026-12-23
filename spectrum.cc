@@ -31,7 +31,7 @@ float history[2 * HISTORY];
 int history_pos, hop_count;
 
 float rate = 48000.f;
-bool cqt_mode = true, log_power = true, normalize = false, rainbow = true;
+bool cqt_mode = true, log_power = true, normalize = false;
 float range = 60.f;
 
 // the filter bank of example4, as in webfm: a window over TAPS times BINS
@@ -68,7 +68,6 @@ float cqt_ratio;
 // is bright for any level without flickering on every beat
 float top = 0.f, top_release = 1.f;
 
-int lut_rainbow[1024], lut_gray[1024];
 
 // for x > 0
 static float pow(float x, float y)
@@ -81,33 +80,111 @@ static float decibel(float power)
 	return 3.0102999566398119521f * DSP::log2(max(power, 1e-12f));
 }
 
-// as in webfm: sqrt for the gamma, close enough to sRGB, and the rainbow
-// fading in with its alpha, so the quiet bins blend into the page, light
-// or dark, or gray as the color of the text with the value as its alpha
+// Each color scheme is a function from v in [0, 1] to linear RGB and alpha,
+// computed once into a table of 1024, so even an expensive one costs nothing
+// while running. All fade in with their alpha, as the rainbow of webfm, so
+// the quiet bins blend into the page, light or dark.
+enum { RAINBOW, FIRE, CUBEHELIX, HEAT, GRAY, SCHEMES };
+int scheme = RAINBOW;
+int draw_color = 0x00ffffff;
+int lut[1024];
+
+static float clamp(float v)
+{
+	return min(max(v, 0.f), 1.f);
+}
+
+// the exact transfer function of sRGB, from linear light
+static float srgb(float v)
+{
+	v = clamp(v);
+	return v <= 0.0031308f ? 12.92f * v : 1.055f * pow(v, 1.f / 2.4f) - 0.055f;
+}
+
 static int rgba(float r, float g, float b, float a)
 {
-	r = sqrt(min(max(r, 0.f), 1.f));
-	g = sqrt(min(max(g, 0.f), 1.f));
-	b = sqrt(min(max(b, 0.f), 1.f));
-	a = min(max(a, 0.f), 1.f);
-	int R = nearbyint(255.f * r), G = nearbyint(255.f * g), B = nearbyint(255.f * b), A = nearbyint(255.f * a);
+	int R = nearbyint(255.f * srgb(r)), G = nearbyint(255.f * srgb(g)), B = nearbyint(255.f * srgb(b)), A = nearbyint(255.f * clamp(a));
 	return (A << 24) | (B << 16) | (G << 8) | R;
 }
 
+// from webfm
 static int rainbow_color(float v)
 {
-	v = min(max(v, 0.f), 1.f);
 	return rgba(4.f * v - 2.f, 1.f - 4.f * abs(v - .5f), 2.f - 4.f * v, 4.f * v);
 }
 
-int draw_color = 0x00ffffff;
+// from OKLab of Bjorn Ottosson to linear sRGB
+static void oklab_to_rgb(float L, float a, float b, float rgb[3])
+{
+	float l = L + 0.3963377774f * a + 0.2158037573f * b;
+	float m = L - 0.1055613458f * a - 0.0638541728f * b;
+	float s = L - 0.0894841775f * a - 1.2914855480f * b;
+	l = l * l * l;
+	m = m * m * m;
+	s = s * s * s;
+	rgb[0] = 4.0767416621f * l - 3.3077115913f * m + 0.2309699292f * s;
+	rgb[1] = -1.2684380046f * l + 2.6097574011f * m - 0.3413193965f * s;
+	rgb[2] = -0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s;
+}
 
-static void make_luts()
+// lightness in even steps, perceived as such, the hue turning from violet
+// through red and orange to yellow, and as much chroma as sRGB can show at
+// that lightness and hue, found by bisection, of which nine tenths
+static int fire_color(float v)
+{
+	float L = 0.12f + 0.85f * v;
+	float h = DSP::Const<float>::TwoPi() * (280.f + 190.f * v) / 360.f;
+	float ca = DSP::cos(h), sa = DSP::sin(h), rgb[3];
+	float lo = 0.f, hi = 0.4f;
+	for (int i = 0; i < 24; ++i) {
+		float c = (lo + hi) / 2;
+		oklab_to_rgb(L, c * ca, c * sa, rgb);
+		bool inside = true;
+		for (float x: rgb)
+			inside = inside && x >= 0.f && x <= 1.f;
+		(inside ? lo : hi) = c;
+	}
+	oklab_to_rgb(L, 0.9f * lo * ca, 0.9f * lo * sa, rgb);
+	return rgba(rgb[0], rgb[1], rgb[2], 4.f * v);
+}
+
+// Dave Green, "A colour scheme for the display of astronomical intensity
+// images", 2011: a helix around the diagonal of the RGB cube, so the
+// brightness rises steadily, with start 0.5, -1.5 rotations and hue 1
+static int cubehelix_color(float v)
+{
+	float phi = DSP::Const<float>::TwoPi() * (0.5f / 3.f + 1.f - 1.5f * v);
+	float amp = v * (1.f - v) / 2.f;
+	float c = DSP::cos(phi), s = DSP::sin(phi);
+	float r = v + amp * (-0.14861f * c + 1.78277f * s);
+	float g = v + amp * (-0.29227f * c - 0.90649f * s);
+	float b = v + amp * (1.97294f * c);
+	return rgba(r, g, b, 4.f * v);
+}
+
+// black, red, yellow, white
+static int heat_color(float v)
+{
+	return rgba(3.f * v, 3.f * v - 1.f, 3.f * v - 2.f, 4.f * v);
+}
+
+// the color of the text, with the value as its alpha
+static int gray_color(float v)
+{
+	return (int(nearbyint(255.f * clamp(v))) << 24) | draw_color;
+}
+
+static void make_lut()
 {
 	for (int i = 0; i < 1024; ++i) {
 		float v = i / 1023.f;
-		lut_rainbow[i] = rainbow_color(v);
-		lut_gray[i] = (int(nearbyint(255.f * v)) << 24) | draw_color;
+		switch (scheme) {
+		case FIRE: lut[i] = fire_color(v); break;
+		case CUBEHELIX: lut[i] = cubehelix_color(v); break;
+		case HEAT: lut[i] = heat_color(v); break;
+		case GRAY: lut[i] = gray_color(v); break;
+		default: lut[i] = rainbow_color(v);
+		}
 	}
 }
 
@@ -191,7 +268,6 @@ static void draw_column()
 		peak = max(peak, power[i]);
 	top = max(peak, top * top_release);
 	float scale = normalize && top > 1e-12f ? 1.f / top : 1.f;
-	const int *lut = rainbow ? lut_rainbow : lut_gray;
 	for (int i = 0; i < HEIGHT; ++i) {
 		float p = scale * power[i];
 		float v = log_power ? 1.f + min(max(decibel(p), -range), 0.f) / range : min(p, 1.f);
@@ -228,10 +304,10 @@ void process_input(int count)
 void change_cqt(int on) { cqt_mode = on; }
 void change_log_power(int on) { log_power = on; }
 void change_normalize(int on) { normalize = on; }
-void change_rainbow(int on) { rainbow = on; }
+void change_colors(int s) { scheme = s >= 0 && s < SCHEMES ? s : RAINBOW; make_lut(); }
 void change_range(int dB) { range = max(dB, 10); }
 // the color of the text, white on a dark page or black on a light one, for gray
-void change_dark(int on) { draw_color = on ? 0x00ffffff : 0x00000000; make_luts(); }
+void change_dark(int on) { draw_color = on ? 0x00ffffff : 0x00000000; make_lut(); }
 
 // the frequency of the middle of a row, from the bottom
 float row_frequency(int row)
@@ -251,6 +327,6 @@ int hop_length() { return HOP; }
 
 void _start()
 {
-	make_luts();
+	make_lut();
 	change_rate(48000);
 }
