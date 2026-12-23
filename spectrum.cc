@@ -50,10 +50,12 @@ cmplx fb_folded[BINS], fb_out[BINS];
 
 // the constant Q transform of Brown and Puckette, as in cqt.c: one FFT of
 // the last CQT_SAMPLES samples, and for each row the products with the
-// main lobe of the spectrum of its kernel, a Hamming windowed tone that is
+// main lobe of the spectrum of its kernel, a Hann windowed tone that is
 // as long as its bin needs, from 120 Hz to half the rate, but at most
 // CQT_SAMPLES long: below about 280 Hz at 48 kHz that limits the resolution,
 // where cqt.c with its 65536 had none, but costs a quarter of the FFT.
+// Hann instead of the Hamming of cqt.c: lines as sharp, but where the kernels
+// are cut short, Hamming leaks -44 dB into all rows, Hann only -62 dB.
 static const int CQT_SAMPLES = HISTORY;
 static const float CQT_MIN = 120.f;
 DSP::FastFourierTransform<CQT_SAMPLES, cmplx, -1> cqt_fwd;
@@ -191,7 +193,7 @@ static void make_lut()
 static void make_cqt()
 {
 	static cmplx kern_in[CQT_SAMPLES], kern_out[CQT_SAMPLES];
-	DSP::Hamming<float> hamming;
+	DSP::Hann<float> window;
 	float f_max = rate / 2;
 	cqt_ratio = pow(f_max / CQT_MIN, 1.f / (HEIGHT - 1));
 	int offset = 0;
@@ -203,12 +205,12 @@ static void make_cqt()
 		N |= 1;
 		float sum = 0.f;
 		for (int n = 0; n < N; ++n)
-			sum += hamming(n, N);
+			sum += window(n, N);
 		for (int n = 0; n < N; ++n) {
 			float phase = DSP::Const<float>::TwoPi() * n * fn / rate;
 			// the phase as a whole number of turns and the rest, so it stays exact
 			phase -= DSP::Const<float>::TwoPi() * nearbyint(phase / DSP::Const<float>::TwoPi());
-			kern_in[CQT_SAMPLES / 2 - (N - 1) / 2 + n] = hamming(n, N) / sum * cmplx(DSP::cos(phase), DSP::sin(phase));
+			kern_in[CQT_SAMPLES / 2 - (N - 1) / 2 + n] = window(n, N) / sum * cmplx(DSP::cos(phase), DSP::sin(phase));
 		}
 		cqt_fwd(kern_out, kern_in);
 		// the main lobe: from the peak down both sides as long as it falls
