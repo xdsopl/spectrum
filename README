@@ -2,40 +2,26 @@ spectrum - quick an dirty spectrum analyzer
 Copyright 2012 Ahmet Inan <xdsopl@gmail.com>
 Zero-Clause BSD license, see LICENSE
 
-spectrum ist written from scratch and is held deliberately simple.
-this means you have to look into the source and change the code to your needs.
+spectrum runs in the browser:
+https://xdsopl.github.io/spectrum/
+
+it listens to the microphone or line-in, the audio of another tab or an audio file.
+tab audio only works in chrome or edge, as safari and firefox share none.
 
 you will find 2 implementations for spectral analysis:
-- the STFT (short time fourier transform) for equispaced frequency bins.
+- the polyphase filter bank of example4 for equispaced frequency bins.
 - the CQT (constant q transform) for logarithmically spaced frequency bins.
 please read "An efficient algorithm for the calculation of a constant Q transform" by Judith C. Brown and Miller S. Puckette.
 
-with time i will add some more luxuries but for the moment:
 - you can press SPACE to pause.
 - you can press l to toggle linear / logarithmic power view
 - you can press o to toggle linear / logarithmic frequency view
 - you can press n to toggle view normalization
-- you can press r to toggle rainbow colors / black white gradient
-- you can open alsa devices and 16bit wav files.
-- you can trade time resolution with frequency resolution by changing the parameter to the gauss window.
+- you can press r to toggle rainbow colors / gray
+- you can press b to toggle the background
 
-compile everything:
+it is index.html, worklet.js and spectrum.wasm, built from spectrum.cc with the DSP library:
+# git clone https://github.com/aicodix/dsp ../dsp
 # make
 
-look at spectrum of an audio file:
-# ./spectrum audio.wav
-
-look at spectrum recorded from default alsa device:
-# ./spectrum
-
-look at spectrum recorded from alsa device plughw:0,0:
-# ./spectrum plughw:0,0
-
-
-in the browser:
-https://xdsopl.github.io/spectrum/
-listens to the microphone or line-in, the audio of another tab or an audio file,
-and shows the CQT or the polyphase filter bank of example4, with the same keys.
-it is index.html, worklet.js and web.wasm, built from web.cc with the DSP library:
-# git clone https://github.com/aicodix/dsp ../dsp
-# make web
+the native version with SDL, ALSA and FFTW from 2012 is still in the history of git.

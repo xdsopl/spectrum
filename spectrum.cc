@@ -1,5 +1,5 @@
 /*
-spectrum - the analyzer as a WebAssembly module for the web page
+spectrum - the analyzer, a WebAssembly module for the web page
 Copyright 2026 Ahmet Inan <xdsopl@gmail.com>
 */
 
@@ -12,7 +12,7 @@ Copyright 2026 Ahmet Inan <xdsopl@gmail.com>
 #include "sincos.hh"
 #include "log2.hh"
 #include "exp.hh"
-#include "web.hh"
+#include "spectrum.hh"
 
 typedef DSP::Complex<float> cmplx;
 

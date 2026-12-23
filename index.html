@@ -73,7 +73,7 @@ and next to nothing leaks into the others. Keys as in the original:
 var wasm, context, tap, source, stream, paused = false;
 var width, height, image, picture, ring, ring_ctx, drawn = 0;
 
-const ready = WebAssembly.instantiateStreaming(fetch("web.wasm", { cache: "no-cache" })).then(obj => {
+const ready = WebAssembly.instantiateStreaming(fetch("spectrum.wasm", { cache: "no-cache" })).then(obj => {
 	wasm = obj.instance.exports;
 	wasm.__wasm_call_ctors();
 	wasm._start();

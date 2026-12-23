@@ -1,6 +1,0 @@
-- clean up the mess
-- decouple audio input from visual output using threads.
-- make timing of frames more robust and accurate
-- add keybinds like for changing gauss parameter
-- lookahead _and_ lookbehind rms compressor / vis normalizer
-
