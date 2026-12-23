@@ -29,7 +29,7 @@ kbd { border: 1px solid currentColor; border-radius: 3px; padding: 0 0.3em; font
 <fieldset>
 <legend>Listen to</legend>
 <button onclick="use_microphone()" title="the microphone or line-in, unprocessed">microphone</button>
-<button onclick="use_tab()" title="the sound of another tab or of the screen: share it with audio">tab audio</button>
+<button onclick="use_tab()" title="the sound of another tab or of the screen: share it with audio, in Chrome or Edge, as Safari and Firefox share no audio">tab audio</button>
 <button onclick="document.getElementById('file').click()" title="an audio file, also by dropping it on the picture">file &hellip;</button>
 <input type="file" id="file" accept="audio/*" hidden onchange="use_file(this.files[0]); this.value = ''">
 <button onclick="stop_source()">stop</button>
@@ -182,7 +182,8 @@ async function use_tab() {
 		const s = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
 		if (!s.getAudioTracks().length) {
 			s.getTracks().forEach(t => t.stop());
-			status("no audio shared: tick sharing the audio too");
+				// Safari and Firefox give screen sharing without any audio at all
+			status("no audio shared: in Chrome or Edge tick sharing the audio too, Safari and Firefox share none");
 			return;
 		}
 		stop_source();
